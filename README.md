@@ -1,11 +1,15 @@
-# PostgreSQL Protected App — Labs 1, 2, 3
+# PostgreSQL Protected App — Labs 1, 2, 3, 6
 
-Three labs from the **Development of Protected Software Systems** module,
+Six labs from the **Development of Protected Software Systems** module,
 all sharing the same repository, config-file, whitelist, and Docker patterns.
 
 - **Lab 1** — Interactive app that connects to PostgreSQL and runs `SELECT VERSION();`
 - **Lab 2** — Long-running pinger / heartbeat service
 - **Lab 3** — Interactive CRUD app over a small "online shop" schema
+- **Lab 4** — STRIDE/DREAD threat modeling with OWASP Threat Dragon and FSTEC mapping
+- **Lab 5** — Application security checklist mapped to OWASP ASVS and CWE
+- **Lab 6** — Secrets management with OpenBao (Vault) using AppRole and `hvac`
+
 
 ---
 
@@ -128,3 +132,30 @@ Four related tables:
 - **stdout / stderr** discipline — normal output and errors are separated
 - **Docker** for reproducible environments and process isolation
 - **git** for versioned, reviewable source code
+---
+
+## Lab 6 — Storing and Accessing Secrets (OpenBao / Vault)
+
+Implements dynamic secrets management for the Pinger service using **OpenBao** (`openbao/openbao:2.7.3`) in Docker Compose development mode, with Python `hvac==2.4.0`.
+
+### How it works
+- OpenBao runs in the `openbao` service on port `8200`; external path `./vault/file` is mounted to `/vault/file`.
+- AppRole authentication is enabled; policy `pinger-policy` allows only `read` on `secret/data/db-creds`.
+- The database credentials (`appuser` / `apppass123`) are stored in OpenBao KV v2 at `secret/db-creds`.
+- `src/pinger.py` reads `VAULT_ADDR`, `VAULT_ROLE_ID`, `VAULT_SECRET_ID`, `VAULT_SECRET_PATH`, `VAULT_SECRET_MOUNT` from environment variables (via `.env`).
+- Before each database check, the pinger logs in via AppRole, fetches the secret with `hvac`, clears the token, and connects to PostgreSQL.
+- Failures (wrong Secret ID / unavailable Vault) are logged to `stderr` and do not crash the loop.
+
+### Initialization
+Run the PowerShell script to initialize OpenBao and automatically write new AppRole IDs into `.env`:
+
+    powershell -ExecutionPolicy Bypass -File .\init-vault.ps1
+
+Then start the pinger:
+
+    docker compose up -d --force-recreate pinger
+    docker compose logs --tail 15 pinger
+
+### Demo: failure and recovery
+1. Set an invalid `VAULT_SECRET_ID` in `.env`, run `docker compose up -d pinger` → logs show `ERROR FAIL`.
+2. Restore the correct `VAULT_SECRET_ID`, run `docker compose up -d pinger` → logs show `INFO OK: PostgreSQL 18.6...`.
