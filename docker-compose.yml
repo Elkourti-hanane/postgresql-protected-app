@@ -20,7 +20,10 @@ services:
     env_file:
       - .env
     depends_on:
-      - postgres
+      postgres:
+        condition: service_started
+      openbao:
+        condition: service_healthy
 
   postgres-task3:
     image: postgres:18
@@ -33,6 +36,7 @@ services:
     volumes:
       - pgdata3:/var/lib/postgresql
       - ./sql:/docker-entrypoint-initdb.d:ro
+
   crud:
     build:
       context: .
@@ -44,6 +48,25 @@ services:
       - postgres-task3
     stdin_open: true
     tty: true
+
+  openbao:
+    image: openbao/openbao:2.7.3
+    container_name: openbao-server
+    ports:
+      - "8200:8200"
+    environment:
+      - BAO_DEV_ROOT_TOKEN_ID=root
+      - BAO_ADDR=http://0.0.0.0:8200
+    cap_add:
+      - IPC_LOCK
+    volumes:
+      - ./vault/file:/vault/file
+    command: server -dev -dev-root-token-id=root -dev-listen-address=0.0.0.0:8200
+    healthcheck:
+      test: ["CMD-SHELL", "BAO_ADDR=http://127.0.0.1:8200 bao status >/dev/null"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
 
 volumes:
   pgdata2:
